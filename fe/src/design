@@ -1,0 +1,893 @@
+Frs
+
+producsts users sellers = order payment fullfilment shipping tracking search
+
+home
+product detail
+cart
+checkout
+
+add product
+orders - mark delivered
+
+mysql - users sellers
+redshift - orders
+mongo products
+
+fastapi react aws
+redis
+
+elastisearch
+
+eks
+alb dns cdn
+
+secretmanager
+
+cloudwatch
+
+sqs
+
+lambda for auth token
+
+s3 for product media
+
+filtering - price range / type / etc
+
+sns
+
+ecr
+
+cloudformation
+
+Orders
+│
+↓
+SQS / EventBridge
+│
+↓
+S3 Data Lake
+│
+↓
+Glue
+│
+↓
+Athena
+│
+↓
+Redshift
+│
+↓
+QuickSight
+
+                 Checkout
+                    │
+                    ↓
+              Order Service
+                    │
+                    ↓
+                 MySQL
+                    │
+                    ↓
+              Order Created
+                    │
+                    ↓
+                   SQS
+                    │
+          ┌─────────┼─────────┐
+          ↓         ↓         ↓
+       Payment   Inventory  Analytics
+       Worker     Worker      Worker
+          │         │         │
+          ↓         ↓         ↓
+      Payment     Mongo/     S3
+      Provider    service
+
+Yes — this is a **very good project for practicing AWS**, because an e-commerce platform naturally gives you opportunities to use databases, queues, containers, serverless, caching, search, analytics, storage, networking, security, and observability.
+
+However, I would make a few changes to your initial design. In particular, **don't use Redshift as the primary database for orders**. Use a transactional database for orders and feed Redshift asynchronously for analytics.
+
+## 1. I'd structure your architecture like this
+
+```text
+                         Internet
+                            │
+                     Route 53 / DNS
+                            │
+                       CloudFront
+                            │
+                         AWS WAF
+                            │
+                         ALB
+                            │
+                    ┌───────┴────────┐
+                    │                │
+                 React            FastAPI
+                frontend          services
+                    │                │
+                    │              EKS
+                    │                │
+                    │      ┌─────────┼──────────┐
+                    │      │         │          │
+                    │   Product    Order     User/Auth
+                    │   Service   Service     Service
+                    │      │         │          │
+                    │      │         │          │
+                    │      ▼         ▼          ▼
+                    │    MongoDB   MySQL      MySQL
+                    │
+                    │
+                    └──────────────┐
+                                   │
+                             Search API
+                                   │
+                              OpenSearch
+```
+
+Then introduce asynchronous processing:
+
+```text
+                         ┌───────────┐
+                         │   SQS     │
+                         └─────┬─────┘
+                               │
+               ┌───────────────┼───────────────┐
+               ↓               ↓               ↓
+           Lambda         Fulfillment       Search
+                              Worker         Indexer
+               │               │               │
+               ↓               ↓               ↓
+           Notifications     Shipping       OpenSearch
+```
+
+And analytics:
+
+```text
+Orders
+  │
+  ↓
+SQS / EventBridge
+  │
+  ↓
+S3 Data Lake
+  │
+  ↓
+Glue
+  │
+  ↓
+Athena
+  │
+  ↓
+Redshift
+  │
+  ↓
+QuickSight
+```
+
+That gives you **a lot of meaningful AWS services**, rather than adding services just for the sake of adding them.
+
+---
+
+# 2. Your databases
+
+I'd change your current plan to:
+
+| Data          | Database          |
+| ------------- | ----------------- |
+| Users         | MySQL/Aurora      |
+| Sellers       | MySQL/Aurora      |
+| Orders        | MySQL/Aurora      |
+| Payments      | MySQL/Aurora      |
+| Cart          | Redis or DynamoDB |
+| Products      | MongoDB           |
+| Search        | OpenSearch        |
+| Analytics     | Redshift          |
+| Product media | S3                |
+
+### Why not Redshift for orders?
+
+Redshift is an **OLAP/data warehouse**, not an OLTP order database.
+
+Your checkout might do:
+
+```text
+CREATE ORDER
+UPDATE PAYMENT
+UPDATE ORDER STATUS
+```
+
+These are transactional workloads.
+
+So:
+
+```text
+                    MySQL
+                      │
+             ┌────────┼─────────┐
+             ↓        ↓         ↓
+           Users    Orders    Payments
+```
+
+Then asynchronously send order events to your analytics pipeline:
+
+```text
+                    MySQL
+                      │
+                      ↓
+                 Order Event
+                      │
+                    SQS
+                      │
+                      ↓
+                     S3
+                      │
+                      ↓
+                 Redshift
+```
+
+Now you get to practice **both OLTP and OLAP**, which is much more useful.
+
+---
+
+# 3. Product service
+
+Your MongoDB idea is reasonable.
+
+For example:
+
+```text
+MongoDB
+
+products
+--------
+_id
+seller_id
+name
+description
+category
+type
+price
+attributes
+images
+created_at
+updated_at
+```
+
+Then:
+
+```text
+MongoDB
+   │
+   │ asynchronous
+   ↓
+SQS
+   │
+   ↓
+Lambda / ECS worker
+   │
+   ↓
+OpenSearch
+```
+
+OpenSearch contains the **search projection**:
+
+```text
+product_id
+name
+description
+category
+type
+price
+brand
+attributes
+image
+```
+
+Then your product search supports:
+
+```text
+"nike running"
+
+price: 1000 - 5000
+category: shoes
+brand: Nike
+size: 9
+rating: >4
+```
+
+This gives you practice with:
+
+- Full-text search
+- Autocomplete
+- Fuzzy search
+- Filters
+- Price ranges
+- Facets
+- Relevance ranking
+
+---
+
+# 4. Cart — Redis is perfect for practice
+
+You already have Redis.
+
+I'd use it for the cart:
+
+```text
+cart:user:123
+```
+
+Example:
+
+```json
+{
+  "items": [
+    {
+      "product_id": "P100",
+      "quantity": 2
+    },
+    {
+      "product_id": "P200",
+      "quantity": 1
+    }
+  ]
+}
+```
+
+This gives you experience with:
+
+- Redis
+- TTL
+- caching
+- fast reads/writes
+- session-like data
+
+But don't treat Redis as the authoritative inventory.
+
+---
+
+# 5. Checkout becomes a great AWS exercise
+
+Make checkout something like:
+
+```text
+                 Checkout
+                    │
+                    ↓
+              Order Service
+                    │
+                    ↓
+                 MySQL
+                    │
+                    ↓
+              Order Created
+                    │
+                    ↓
+                   SQS
+                    │
+          ┌─────────┼─────────┐
+          ↓         ↓         ↓
+       Payment   Inventory  Analytics
+       Worker     Worker      Worker
+          │         │         │
+          ↓         ↓         ↓
+      Payment     Mongo/     S3
+      Provider    service
+```
+
+This teaches you **asynchronous architecture**.
+
+---
+
+# 6. Payment
+
+Don't implement actual payment processing yourself.
+
+Use something like Stripe's test environment.
+
+Your architecture becomes:
+
+```text
+Frontend
+   ↓
+FastAPI
+   ↓
+Payment Service
+   ↓
+Stripe
+   ↓
+Webhook
+   ↓
+API
+   ↓
+SQS
+   ↓
+Order Service
+```
+
+This is excellent practice because real payment systems are asynchronous.
+
+You can practice:
+
+```text
+ORDER_CREATED
+PAYMENT_PENDING
+PAYMENT_SUCCESS
+PAYMENT_FAILED
+ORDER_CONFIRMED
+```
+
+and idempotency.
+
+---
+
+# 7. Fulfillment + shipping
+
+This is another place where **Step Functions** would be useful.
+
+For example:
+
+```text
+Order confirmed
+      │
+      ↓
+Reserve inventory
+      │
+      ↓
+Payment confirmed?
+    /     \
+   No      Yes
+   │        │
+Cancel    Create shipment
+            │
+            ↓
+        Await pickup
+            │
+            ↓
+         Shipped
+            │
+            ↓
+        Out for delivery
+            │
+            ↓
+         Delivered
+```
+
+AWS Step Functions is a **very nice service to add to this project** because it gives you real workflow orchestration rather than simply having Lambda functions call each other.
+
+---
+
+# 8. Shipping/tracking
+
+You could model:
+
+```text
+shipments
+----------
+id
+order_id
+carrier
+tracking_number
+status
+estimated_delivery
+```
+
+And simulate a carrier:
+
+```text
+PLACED
+ ↓
+PACKED
+ ↓
+PICKED_UP
+ ↓
+IN_TRANSIT
+ ↓
+OUT_FOR_DELIVERY
+ ↓
+DELIVERED
+```
+
+Use:
+
+**EventBridge → Lambda → tracking update**
+
+for simulated tracking events.
+
+---
+
+# 9. Notifications
+
+This is where I'd add **SNS**.
+
+For example:
+
+```text
+Order confirmed
+      │
+      ↓
+    SNS
+   /   \
+  ↓     ↓
+Email   SMS
+```
+
+And potentially:
+
+```text
+SNS
+ ↓
+SQS
+ ↓
+Notification Lambda
+ ↓
+Email provider
+```
+
+You can practice fan-out architecture.
+
+---
+
+# 10. Lambda
+
+You wrote:
+
+> Lambda for auth token
+
+I'd change this.
+
+If you're using EKS + FastAPI, don't introduce Lambda merely to generate JWTs.
+
+For an AWS-focused project, use:
+
+**Amazon Cognito**
+
+for authentication.
+
+```text
+React
+  ↓
+Cognito
+  ↓
+JWT
+  ↓
+FastAPI
+  ↓
+Validate JWT
+```
+
+Then you get experience with:
+
+- Cognito User Pools
+- OAuth/OIDC
+- JWT
+- access tokens
+- refresh tokens
+- authentication vs authorization
+
+You can still use Lambda for many other things.
+
+For example:
+
+```text
+S3 upload
+   ↓
+Lambda
+   ↓
+Image processing
+```
+
+or:
+
+```text
+SQS
+ ↓
+Lambda
+ ↓
+Send notification
+```
+
+---
+
+# 11. S3
+
+Use S3 for:
+
+```text
+Product images
+Seller documents
+Invoices
+Order PDFs
+```
+
+For product images:
+
+```text
+React
+  ↓
+FastAPI
+  ↓
+S3 pre-signed URL
+  ↓
+Direct upload
+```
+
+This is better than sending a 10 MB image through your FastAPI/EKS service.
+
+You can then practice:
+
+- Pre-signed URLs
+- S3 lifecycle policies
+- versioning
+- encryption
+- bucket policies
+- CloudFront
+
+---
+
+# 12. Your frontend architecture
+
+You could actually avoid serving React through EKS.
+
+A more AWS-native setup is:
+
+```text
+React build
+    ↓
+S3
+    ↓
+CloudFront
+    ↓
+Internet
+```
+
+Then:
+
+```text
+                   CloudFront
+                  /          \
+                 /            \
+                ↓              ↓
+          S3 React app       ALB
+                              │
+                              ↓
+                             EKS
+                              │
+                              ↓
+                           FastAPI
+```
+
+This gives you practice with **S3 + CloudFront + ALB + EKS**.
+
+---
+
+# 13. EKS
+
+Since one of your goals is AWS practice, EKS is reasonable.
+
+But don't make one giant FastAPI application.
+
+I'd make a few services:
+
+```text
+EKS
+│
+├── user-service
+├── product-service
+├── order-service
+├── payment-service
+├── seller-service
+├── fulfillment-service
+└── search-service
+```
+
+You don't need 20 microservices.
+
+**5–7 services is enough to demonstrate the architecture.**
+
+---
+
+# 14. API Gateway?
+
+You already have:
+
+```text
+CloudFront → ALB → EKS
+```
+
+You **can** add API Gateway, but don't put it there just because you want another AWS service.
+
+If you want to practice it, a meaningful architecture is:
+
+```text
+Internet
+   ↓
+CloudFront
+   ↓
+API Gateway
+   ↓
+EKS
+```
+
+But then ask yourself why API Gateway is needed when ALB already handles ingress.
+
+For this project, I'd prioritize learning **ALB + EKS** first.
+
+---
+
+# 15. AWS services I'd include
+
+Here's the final stack I'd recommend for your learning project:
+
+### Core
+
+```text
+React
+FastAPI
+EKS
+Docker
+ECR
+ALB
+Route 53
+CloudFront
+```
+
+### Databases
+
+```text
+Aurora MySQL
+MongoDB / DocumentDB
+ElastiCache Redis
+OpenSearch
+Redshift
+```
+
+### Storage
+
+```text
+S3
+```
+
+### Async/event-driven
+
+```text
+SQS
+SNS
+EventBridge
+Step Functions
+Lambda
+```
+
+### Authentication/security
+
+```text
+Cognito
+IAM
+Secrets Manager
+KMS
+WAF
+```
+
+### Analytics
+
+```text
+S3
+Glue
+Athena
+Redshift
+QuickSight
+```
+
+### Observability
+
+```text
+CloudWatch
+CloudTrail
+X-Ray
+```
+
+### Networking
+
+```text
+VPC
+Public/private subnets
+NAT Gateway
+Security Groups
+VPC endpoints
+```
+
+That's already a **very substantial AWS project**.
+
+---
+
+# 16. One architecture I'd actually build
+
+I'd aim for this:
+
+```text
+                              INTERNET
+                                  │
+                           Route 53
+                                  │
+                             CloudFront
+                                  │
+                               WAF
+                                  │
+                         ┌────────┴────────┐
+                         │                 │
+                        S3               ALB
+                     React app            │
+                                           ↓
+                                         EKS
+                                           │
+             ┌──────────────┬─────────────┼──────────────┐
+             ↓              ↓             ↓              ↓
+         User/Seller     Product        Order         Search
+          Service        Service       Service        Service
+             │              │             │              │
+             ↓              ↓             ↓              ↓
+          Aurora         MongoDB       Aurora        OpenSearch
+             │              │             │
+             │              │             ↓
+             │              │            SQS
+             │              │             │
+             │              │      ┌──────┼───────┐
+             │              │      ↓      ↓       ↓
+             │              │   Payment Fulfillment Analytics
+             │              │   Lambda   StepFn     │
+             │              │                       ↓
+             │              │                       S3
+             │              │                       │
+             │              │                    Glue
+             │              │                       │
+             │              │                    Athena
+             │              │                       │
+             │              │                   Redshift
+             │              │                       │
+             │              │                   QuickSight
+             │
+             └──────────────┬─────────────────────────
+                            ↓
+                         Redis
+```
+
+And around everything:
+
+```text
+IAM
+Secrets Manager
+KMS
+CloudWatch
+CloudTrail
+ECR
+VPC
+Security Groups
+NAT Gateway
+```
+
+### One thing I'd emphasize
+
+Don't try to make **every request use every AWS service**.
+
+The best practice project is one where each service has a reason to exist:
+
+- **Aurora/MySQL** → transactions
+- **MongoDB** → flexible product catalog
+- **OpenSearch** → search/autocomplete/filtering
+- **Redis** → cart/cache
+- **SQS** → asynchronous processing
+- **SNS** → notifications/fan-out
+- **EventBridge** → domain events
+- **Step Functions** → fulfillment workflow
+- **Lambda** → event-driven small tasks
+- **S3** → media/data lake
+- **Redshift** → analytics
+- **Glue/Athena** → ETL/querying data lake
+- **EKS** → application services
+- **CloudFront** → CDN
+- **ALB** → ingress
+- **Cognito** → authentication
+- **WAF** → edge security
+- **CloudWatch/X-Ray** → observability
+
+That would make this a **very strong AWS + full-stack system-design project**, rather than just an application with a large collection of AWS services bolted onto it.
