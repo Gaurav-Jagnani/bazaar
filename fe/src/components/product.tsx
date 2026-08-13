@@ -87,46 +87,97 @@ export function Product() {
   );
 }
 
+function ErrorMsg({ msg }) {
+  return <p className="text-sm text-destructive">{msg}</p>;
+}
+
 export function AddProduct() {
-  const { register, getValues, trigger } = useForm({
+  const {
+    register,
+    getValues,
+    trigger,
+    formState: { errors },
+  } = useForm({
     mode: "onBlur",
     resolver: zodResolver(
       z.object({
         name: z.string().min(4, "Min 4"),
+        description: z.string().min(4, "Min 4"),
+        price: z.number().min(0, "Min 0"),
+        quantity: z.number().min(1, "Min 1"),
+        brand: z.string(),
+        category: z.string(),
+        subcategory: z.string(),
+        rating: z.string(),
+        reviewCount: z.number(),
+        color: z.string(),
+        storage: z.string(),
+        ram: z.string(),
+        operatingSystem: z.string(),
+        inStock: z.string(),
       })
     ),
+    defaultValues: {
+      quantity: 1,
+      name: "Test Product",
+      price: 1,
+      inStock: "Yes",
+    },
   });
+
+  const addClicked = async () => {
+    const valid = await trigger();
+    console.log(valid, errors, getValues());
+  };
   return (
     <div className="flex flex-col">
       <Input {...register("name")} type="text" placeholder="name" />
+      <ErrorMsg msg={errors?.name?.message} />
       <Input
         {...register("description")}
         type="text"
         placeholder="description"
       />
       <Input {...register("price")} type="number" placeholder="price" />
+      <ErrorMsg msg={errors?.price?.message} />
+
       <Input {...register("quantity")} type="number" placeholder="quantity" />
+      <ErrorMsg msg={errors?.quantity?.message} />
       {/* <Input type="text" placeholder="thumbnail" /> */}
       {/* <Input type="text" placeholder="images" /> */}
 
-      <Input type="text" placeholder="brand" />
-      <Input type="text" placeholder="category" />
-      <Input type="text" placeholder="subcategory" />
-      <Input type="text" placeholder="rating" />
-      <Input type="text" placeholder="reviewCount" />
-      <Input type="text" placeholder="color" />
-      <Input type="text" placeholder="storage" />
-      <Input type="text" placeholder="ram" />
-      <Input type="text" placeholder="operatingSystem" />
-      <select>
+      <Input {...register("brand")} type="text" placeholder="brand" />
+      <Input {...register("category")} type="text" placeholder="category" />
+      <Input
+        {...register("subcategory")}
+        type="text"
+        placeholder="subcategory"
+      />
+      <Input {...register("rating")} type="text" placeholder="rating" />
+      <Input
+        {...register("reviewCount")}
+        type="text"
+        placeholder="reviewCount"
+      />
+      <Input {...register("color")} type="text" placeholder="color" />
+      <Input {...register("storage")} type="text" placeholder="storage" />
+      <Input {...register("ram")} type="text" placeholder="ram" />
+      <Input
+        {...register("operatingSystem")}
+        type="text"
+        placeholder="operatingSystem"
+      />
+      <select defaultValue={""}>
         <option disabled value="">
           In Stock
         </option>
         <option value={"Yes"}>Yes</option>
         <option value={"No"}>No</option>
       </select>
+      <ErrorMsg msg={errors?.inStock?.message} />
       {/* <Input type="text" placeholder="inStock" /> */}
-      <Button>Add</Button>
+      <Button onClick={addClicked}>Add</Button>
+      <input type="file" accept="" />
     </div>
   );
 }

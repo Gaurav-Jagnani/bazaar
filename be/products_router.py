@@ -44,8 +44,8 @@ def autocomplete(name: str = Query(...)):
 
 
 class Product(BaseModel):
-    name: str
     # product_id:
+    name: str
     description: str
     price: int
     quantity: int

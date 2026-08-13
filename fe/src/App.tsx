@@ -7,6 +7,7 @@ import { Home, Plus, User, Truck } from "lucide-react";
 import { Input } from "./components/input";
 import { useEffect } from "react";
 import { Orders } from "./components/orders";
+import { Switch } from "./components/Switch";
 const queryClient = new QueryClient();
 export default function App() {
   useEffect(() => {
@@ -17,12 +18,13 @@ export default function App() {
       <Provider store={store}>
         <div>
           <BrowserRouter>
-            <div className="flex justify-between px-8 py-4 shadow">
+            <div className="flex items-center justify-between px-8 py-4 shadow">
               <Link to={"/"}>{<Home />}</Link>
               <Link to={"/addProduct"}>{<Plus />}</Link>
               <Input placeholder="Search..." />
               <Link to={"/orders"}>{<Truck />}</Link>
               <Link to={"/"}>{<User />}</Link>
+              <Switch />
             </div>
             <div className="m-8">
               <Routes>
