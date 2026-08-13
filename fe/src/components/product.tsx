@@ -92,7 +92,7 @@ export function AddProduct() {
     mode: "onBlur",
     resolver: zodResolver(
       z.object({
-        name: z.string().minLength(4, "Min 4"),
+        name: z.string().min(4, "Min 4"),
       })
     ),
   });
